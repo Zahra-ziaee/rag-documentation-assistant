@@ -118,6 +118,20 @@ def main():
                 st.caption(f"Search query: {result.get('agent_search_query')}")
             else:
                 st.caption("Agent did not call a tool; no document evidence was retrieved.")
+            metrics = result.get("agent_metrics")
+            if metrics:
+                with st.expander("Agent execution metrics (no document content)"):
+                    st.write(f"Outcome: {metrics['status']}")
+                    st.write(f"Total: {metrics['total_ms']:.0f} ms")
+                    st.write(
+                        f"Planning: {metrics['planning_ms']:.0f} ms | "
+                        f"Retrieval: {metrics['retrieval_ms']:.0f} ms | "
+                        f"Generation: {metrics['generation_ms']:.0f} ms"
+                    )
+                    st.write(
+                        f"Tool calls: {metrics['tool_calls']} | "
+                        f"Retrieved chunks: {metrics['retrieved_chunks']}"
+                    )
         st.subheader("Retrieved Sources")
         if not result["sources"]:
             st.info("No excerpts passed the relevance threshold.")

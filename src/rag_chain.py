@@ -62,6 +62,7 @@ def answer_question(
         answer = agent_result["answer"]
         tool_query = agent_result["search_query"]
         tool_called = agent_result["tool_called"]
+        agent_metrics = agent_result.get("agent_metrics")
     else:
         relevant_chunks = retrieve_relevant_chunks(question, document_id=document_id)
         if mode == "generative":
@@ -81,4 +82,6 @@ def answer_question(
     result = {"answer": answer, "sources": sources, "mode": mode}
     if mode == "agent":
         result.update({"agent_search_query": tool_query, "agent_tool_called": tool_called})
+        if agent_metrics is not None:
+            result["agent_metrics"] = agent_metrics
     return result

@@ -15,6 +15,7 @@ from typing import Any, Callable, TypedDict
 
 from dotenv import load_dotenv
 
+from src.agent_observability import AgentRunMetrics, emit_agent_metrics
 from src.document_scope import collection_name_for
 from src.llm_answer import INSUFFICIENT_EVIDENCE, generate_grounded_answer
 
@@ -130,18 +131,25 @@ def run_document_agent(
 
     from langgraph.graph import START, END, StateGraph
 
+    metrics = AgentRunMetrics()
+
+    def record_failure(stage: str) -> None:
+        emit_agent_metrics(metrics.summary(status=f"{stage}_error"))
+
     def plan_search(state: AgentState) -> dict:
         try:
-            completion = client.chat.completions.create(
-                model=model,
-                messages=[
-                    {"role": "system", "content": PLANNER_PROMPT},
-                    {"role": "user", "content": state["question"]},
-                ],
-                tools=[SEARCH_TOOL],
-                tool_choice="required",
-            )
+            with metrics.measure("planning"):
+                completion = client.chat.completions.create(
+                    model=model,
+                    messages=[
+                        {"role": "system", "content": PLANNER_PROMPT},
+                        {"role": "user", "content": state["question"]},
+                    ],
+                    tools=[SEARCH_TOOL],
+                    tool_choice="required",
+                )
         except Exception as exc:
+            record_failure("planning")
             raise RuntimeError(
                 "Agent tool planning failed. Check Ollama model/tool support and endpoint."
             ) from exc
@@ -157,12 +165,17 @@ def run_document_agent(
     def search(state: AgentState) -> dict:
         # Document ID is supplied by the UI/session, never by the LLM.
         try:
-            chunks = retriever(state["search_query"], document_id=state["document_id"])
+            with metrics.measure("retrieval"):
+                chunks = retriever(state["search_query"], document_id=state["document_id"])
         except Exception as exc:
+            # Count an attempted tool invocation even when the backend fails.
+            metrics.searched(0)
+            record_failure("retrieval")
             # UI users must not see raw vector-store or backend diagnostics.
             raise RuntimeError(
                 "Agent document search failed. Check the selected document index."
             ) from exc
+        metrics.searched(len(chunks))
         return {"documents": chunks, "tool_called": True}
 
     def retrieval_route(state: AgentState) -> str:
@@ -170,8 +183,10 @@ def run_document_agent(
 
     def answer(state: AgentState) -> dict:
         try:
-            generated = generator(state["question"], state["documents"])
+            with metrics.measure("generation"):
+                generated = generator(state["question"], state["documents"])
         except Exception as exc:
+            record_failure("generation")
             # Preserve the original exception as a cause for local debugging,
             # but return only a generic error to the Streamlit interface.
             raise RuntimeError(
@@ -193,9 +208,15 @@ def run_document_agent(
          "answer": INSUFFICIENT_EVIDENCE},
         config={"recursion_limit": 8},
     )
+    answer_text = result.get("answer", INSUFFICIENT_EVIDENCE)
+    summary = metrics.summary(
+        status="abstained" if answer_text == INSUFFICIENT_EVIDENCE else "answered"
+    )
+    emit_agent_metrics(summary)
     return {
-        "answer": result.get("answer", INSUFFICIENT_EVIDENCE),
+        "answer": answer_text,
         "documents": result.get("documents", []),
         "search_query": result.get("search_query"),
         "tool_called": result.get("tool_called", False),
+        "agent_metrics": summary,
     }
