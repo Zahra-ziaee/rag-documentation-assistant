@@ -2,7 +2,7 @@
 
 A **document-scoped retrieval assistant with an optional generative RAG mode**. Upload PDF, TXT, or Markdown files, index them with local embeddings, retrieve excerpts with source references, and optionally ask an OpenAI-compatible LLM to write an answer grounded in the retrieved context. **Extractive (offline) remains the default.**
 
-This portfolio project demonstrates semantic retrieval, per-document isolation, safe upload handling, relevance-based abstention, and testable source attribution. It now adds an opt-in, citation-checked generative answer stage; this is **not an autonomous agent**.
+This portfolio project demonstrates semantic retrieval, per-document isolation, safe upload handling, relevance-based abstention, citation-checked local generative answers, and reproducible evaluation. It remains a **local research/portfolio prototype, not an autonomous agent or a production-ready service**.
 
 ---
 
@@ -31,14 +31,14 @@ document content to a third party. Select this mode only for documents you are p
 The same document-scoped Chroma retrieval and relevance threshold apply in both modes.
 When no excerpt meets the threshold, the model is not called. The LLM is instructed to treat
 retrieved text as untrusted and to cite source numbers `[1]`, `[2]`, etc. The code checks
-citation **markers**, not factual faithfulness. Hallucinations and prompt injection remain
+citation **markers**, not factual faithfulness. A single citation-format retry is attempted when citations are missing or invalid; unsupported answers are not accepted automatically. Hallucinations and prompt injection remain
 possible, so treat outputs as a research prototype and verify important answers against the
 visible source excerpts. LLM request failures do not silently become fabricated answers.
 
-**Not implemented yet:** a tool-using Agent, model-answer faithfulness evaluation,
+**Not implemented yet:** a tool-using Agent, independent large-scale human faithfulness evaluation,
 production-grade document retention/deletion, and authenticated multi-user isolation.
-A **small labelled retrieval benchmark** is included below; its output must be
-measured locally and should not be presented as production-level performance.
+Small labelled retrieval and answer-quality benchmarks are documented below; their
+results must not be presented as production-level performance.
 
 ---
 
@@ -89,54 +89,137 @@ Rankings are measured **after** the production cosine threshold and rerank, so
 these numbers cannot be compared directly to unfiltered vector search
 benchmarks. If overlap puts the same evidence in multiple chunks, all those
 chunks count as relevant for Recall@K; Hit@K helps interpret this effect.
-There is no test-set tuning or statistically valid generalization claim based
-on only sixteen authored examples. Do not copy any metric number into the
-portfolio README until the actual benchmark run has produced that number.
-Generated-answer accuracy, citation faithfulness, performance on diverse
-unseen documents, and data leakage from model training are **not evaluated**
-by this stage.
+There is no statistically valid generalization claim based on only sixteen authored
+examples. The model and threshold were **not adjusted** in response to these
+retrieval-evaluation results. Generated-answer faithfulness is assessed separately
+in Stage 3; that is not measured by retrieval Recall@K or MRR.
 
-### Observed Benchmark Results (2026-12-02)
+### Observed local retrieval benchmark (2026-12-02)
 
-Evaluation setup:
-- 14 answerable questions and 2 negative questions
-- Local SentenceTransformers embeddings and ChromaDB
-- Cosine similarity threshold: 0.35
-- Retrieval K: 4
-
-| Metric | Result |
+| Metric | Observed value |
 |---|---:|
-| Recall@1 | 0.8571 |
-| Recall@3 | 0.8571 |
-| Recall@4 | 0.8571 |
-| Hit@1 | 0.8571 |
+| Answerable questions | 14 |
+| Negative questions | 2 |
+| Recall@1 / Hit@1 | 0.8571 / 0.8571 |
+| Recall@3 / Hit@3 | 0.8571 / 0.8571 |
+| Recall@4 / Hit@4 | 0.8571 / 0.8571 |
 | MRR | 0.8571 |
-| Negative Abstention Rate | 1.0000 |
+| Negative-query abstention | 2/2 (1.0000) |
 
-**Failure analysis:**
+**Failure analysis:** `sql02` (WHERE vs HAVING) and `ml03` (high PSI)
+returned no results under the default similarity threshold of `0.35`.
+A diagnostic *unfiltered* run ranked the correct chunk **first** for both
+questions, with cosine similarities `0.2019` and `0.3256`, respectively.
+The two negative queries' maximum unfiltered similarities were `0.0183`
+and `0.0265`. This is evidence of threshold-related false negatives in this
+small set, not a basis for choosing a new threshold from these same examples.
 
-Two answerable questions returned no chunks:
+All metrics are descriptive for these 16 manually authored questions; they
+do **not** establish performance on diverse unseen documents.
 
-- `sql02`: The correct chunk ranked first with a cosine
-  similarity of 0.2019.
-- `ml03`: The correct chunk ranked first with a cosine
-  similarity of 0.3256.
+---
 
-Both were excluded by the configured 0.35 threshold.
+## Generative RAG Answer Quality Evaluation (Stage 3)
 
-The two negative questions had maximum unfiltered
-similarities of 0.0183 and 0.0265.
+Stage 3 evaluates the **existing** source-grounded generation flow without
+replacing the retriever or tuning its cosine threshold to this benchmark.
+The answers were generated using local **Ollama + Qwen 2.5 3B** and the same
+small synthetic documents and questions used for Stage 2.
 
-**Limitations:**
+### Reproduce locally (Windows CMD)
 
-This is a small, manually authored benchmark.
-The results are descriptive and do not establish
-performance on unseen documents.
+Configure local `.env` as explained in Stage 1. Run the deterministic unit
+tests first, then answer checks:
 
-The threshold was not changed based on these results
-to avoid tuning to the evaluation set.
+```cmd
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+.venv\Scripts\python.exe -m scripts.evaluate_answers --all --output results\rag_eval\answer_metrics_all.json --reviews results\rag_eval\answer_reviews_all.jsonl
+```
 
-Generated-answer faithfulness remains unevaluated.
+The answer evaluator saves each answer **and the exact retrieved excerpts**
+sent to the model. Outputs live in `results/rag_eval/` and are Git-ignored.
+A local document corpus is used; this command does not index documents
+uploaded to the Streamlit app. Generative model runs may vary between attempts.
+
+A reviewer can inspect each generated answer against its evidence and record
+`faithful_to_retrieved_context`, `answers_question_correctly`, and
+`citations_support_claims` as `true`, `false`, or `null` in the review sheet.
+For a chosen result file, summarize those review entries with:
+
+```cmd
+.venv\Scripts\python.exe -m scripts.summarize_answer_reviews --report results\rag_eval\answer_metrics_all.json --reviews results\rag_eval\answer_reviews_all.jsonl
+```
+
+### Observed local answer-quality benchmark (2026-12-02)
+
+One **post-citation-retry** run produced the following results. This is a
+**single descriptive run**, not a statistically established improvement:
+
+| Metric | Observed value |
+|---|---:|
+| Questions: answerable / negative | 14 / 2 |
+| Retriever-passed questions (LLM calls attempted) | 12 |
+| Non-abstaining answers | 9 |
+| Answerable answer rate | 9/14 (0.6429) |
+| Generation failures | 1 (`ml05`: invalid citations) |
+| Negative-query abstention | 2/2 (1.0000) |
+| Valid citation **markers** among answers | 9/9 (1.0000) |
+| Gold-evidence chunk cited among answered positives | 9/9 (1.0000) |
+| Independent human faithfulness/correctness score | **Not measured** |
+
+**Where the five answerable questions were lost:**
+
+- `sql02` and `ml03`: the correct evidence was excluded by the `0.35`
+  retrieval threshold.
+- `ml01` and `ml04`: Qwen abstained despite retrieved evidence.
+- `ml05`: answer generation failed due to invalid citation formatting,
+  even with the one-time citation retry.
+
+The citation retry does **not** invent or append citations. If an initial
+answer has missing/invalid citation markers, the model gets one regeneration
+attempt with a stronger formatting instruction. A second invalid response is
+still counted as an error. Repeated full runs with Qwen varied: one run
+before this change showed 3 generation errors and 8 answers; the observed
+post-retry run showed 1 error and 9 answers. Because the model is variable
+and the benchmark is small, this does **not** demonstrate a reliable
+causal reduction in errors.
+
+### AI-assisted qualitative review (provisional)
+
+An AI-assisted review inspected all **nine** generated answers against the
+retrieved excerpts. The suggested labels were then summarized by the
+review script; they have **not** been established as independent human labels.
+
+| Provisional review criterion | Suggested passes / reviewed answers |
+|---|---:|
+| Faithful to retrieved context | 9/9 (100%) |
+| Answers the question correctly | 9/9 (100%) |
+| Strict **per-claim** citation coverage | 8/9 (88.89%) |
+
+The one claim-level citation-placement exception was `ml02`: the source
+supports both the Pydantic-validation and HTTP-422 statements, but `[1]`
+was written after the first statement instead of separately supporting the
+second sentence. Structural citation validity (9/9) does **not** imply
+sentence-level citation coverage, nor does either prove factual accuracy.
+
+These rates are **conditional on the nine answers produced** and exclude the
+five unanswered answerable questions. They must not be reported as overall
+system accuracy or independently verified human-rated faithfulness.
+
+### Limitations and next evaluation work
+
+- The corpus and questions are small, manually authored, and synthetic;
+  there is no held-out independent document set or uncertainty interval.
+- Two of fourteen answerable questions were blocked by retrieval filtering;
+  two other questions were answered with an abstention despite available context.
+- Two negative examples provide only a weak check of unsupported-question
+  behavior; no broad prompt-injection or adversarial test has been done.
+- LLM citation-marker checks validate numbering rather than every claim's
+  support. A model can still produce an inaccurate answer with a valid marker.
+- The current `0.35` threshold was retained; optimize it only using a
+  separate development set and evaluate on an untouched held-out set.
+- Future work includes independent human annotation, broader and multilingual
+  evaluation, latency/cost monitoring, and controlled repeated-run testing.
 
 ---
 
@@ -167,7 +250,7 @@ Extractive mode requires no LLM API billing. It uses the local `sentence-transfo
 
 RAG stands for Retrieval-Augmented Generation.
 
-In a generative RAG system, the retriever finds document context and an LLM generates an answer grounded in that context. This project supports both extractive and optional generative modes and includes a small quantitative retrieval benchmark. It does not yet include generated-answer faithfulness evaluation, agent tooling, or autonomous orchestration.
+In a generative RAG system, the retriever finds document context and an LLM generates an answer grounded in that context. This project supports both extractive and optional generative modes and includes a small quantitative retrieval benchmark. It includes a small Stage 3 AI-assisted, provisional answer-quality review, but not independent human-validated faithfulness, agent tooling, or autonomous orchestration.
 
 Basic RAG workflow:
 
@@ -208,6 +291,8 @@ Extractive Excerpts OR Optional LLM Answer + Source References (or Abstention)
 - Streamlit user interface
 - Lightweight automated unit tests, including mocked LLM generation checks
 - Small, labelled offline retrieval benchmark with Recall@K, Hit@K, MRR and negative-query abstention
+- Local Qwen/Ollama answer-quality evaluation, per-question evidence reports, and AI-assisted provisional review templates
+- One retry for missing/invalid citation markers, with strict rejection if the retry still fails
 - No hosted LLM billing required for extractive mode (or for a locally hosted Ollama model)
 
 ---
@@ -244,7 +329,8 @@ rag-documentation-assistant/
 │   ├── vector_store.py
 │   ├── rag_chain.py
 │   ├── llm_answer.py
-│   └── retrieval_metrics.py
+│   ├── retrieval_metrics.py
+│   └── answer_metrics.py
 │
 ├── examples/
 │   ├── python_demo.txt
@@ -254,13 +340,18 @@ rag-documentation-assistant/
 │   ├── test_document_scoping.py
 │   ├── test_upload_safety.py
 │   ├── test_llm_answer.py
-│   └── test_retrieval_metrics.py
+│   ├── test_retrieval_metrics.py
+│   └── test_answer_metrics.py
 │
 ├── evaluation/
 │   ├── corpus/                  # Two authored technical documents
-│   └── questions.jsonl         # Labelled questions and exact evidence spans
+│   ├── questions.jsonl         # Labelled questions and exact evidence spans
+│   └── ANSWER_QUALITY.md      # Evaluation protocol and interpretation
 ├── scripts/
-│   └── evaluate_retrieval.py   # Local benchmark entrypoint
+│   ├── __init__.py
+│   ├── evaluate_retrieval.py   # Local retrieval benchmark
+│   ├── evaluate_answers.py     # Local generative answer benchmark
+│   └── summarize_answer_reviews.py  # Aggregate reviewed labels
 ├── .env.example
 ├── .gitignore
 ├── main.py
@@ -427,8 +518,10 @@ This asks Chroma for up to four candidate chunks from the active document. The a
 
 By default, the app displays up to three relevant retrieved excerpts and their sources.
 When generative mode is selected, it passes only relevant retrieved chunks to the configured
-LLM and requests a concise answer with numbered citations. If no candidate clears the
-retrieval threshold, the model is not contacted and the app abstains.
+LLM and requests a concise answer with numbered citations. If the model provides
+missing or invalid citation markers, the code tries one regeneration with a stricter
+citation-format instruction, and rejects a second invalid response. If no candidate
+clears the retrieval threshold, the model is not contacted and the app abstains.
 
 The answer includes:
 
@@ -531,11 +624,11 @@ The `--server.fileWatcherType none` option helps avoid unnecessary Streamlit wat
 
 The repository includes `examples/python_demo.txt` and `examples/sql_demo.txt` for quick manual checks. You can also create a new test file:
 
-```bash
-New-Item sample.txt -ItemType File -Force
+```cmd
+notepad sample.txt
 ```
 
-Add this content:
+Create `sample.txt` in Notepad (confirm creation if prompted), add this content, and save:
 
 ```text
 This project is a RAG Technical Documentation Assistant.
@@ -564,7 +657,7 @@ Run unit tests from the repository root:
 .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-After the retrieval-evaluation addition, the suite contains **25 tests** (15 existing + 10 new deterministic metrics/dataset tests). It covers document-ID validation, cross-document isolation, cosine similarity, relevance and abstention, upload checks, structural LLM citation checks, Recall@K, MRR, and labelled-data validation. Unit tests use lightweight fakes for Chroma, embeddings, and LLM calls; **they are not a substitute for the real local retrieval benchmark** run separately with `python -m scripts.evaluate_retrieval`. The new 10 evaluation unit tests passed in isolation during preparation; run the full suite in your project environment.
+The expanded suite contains **39 tests** (25 existing through Stage 2, 12 Stage 3 evaluation tests, and 2 citation-retry tests), all reported passing in the local Windows project environment on 2026-12-02. It covers document-ID validation, cross-document isolation, cosine similarity, relevance and abstention, upload safety, structural LLM citation checks and retry logic, Recall@K, MRR, evaluation reports, and labelled-data validation. The unit tests use lightweight fakes for Chroma, embeddings, and LLM calls; **they are not a substitute for real local retrieval or generative benchmark runs**, reported separately above. CI and clean-environment installation remain future work.
 
 The following two-document manual smoke test was performed using the real Streamlit app and the local embedding model:
 
@@ -638,8 +731,10 @@ Completed:
 - Safe upload validation and collision-resistant storage names
 - Extractive excerpts by default and opt-in LLM answers with citation marker validation
 - Source display with similarity scores and optional PDF page numbers
-- 25 automated unit tests in the expanded suite (15 existing + 10 evaluation tests; run the complete suite locally)
-- Labelled local retrieval benchmark script and 16 original question examples (metrics to be reported only after execution)
+- 39 automated tests passing locally (including answer-quality checks and citation retry)
+- Labelled local retrieval benchmark (16 original questions; observed Recall@1 = 0.8571 and MRR = 0.8571)
+- Local Qwen 2.5 3B answer-quality benchmark with 9 generated answers out of 14 answerable questions in the observed post-retry run
+- Provisional, AI-assisted review of answer faithfulness, correctness, and claim-level citation coverage
 - Local no-hosted-API-cost extractive execution; local Ollama is an option for generative execution
 - App screenshot in README
 
@@ -649,19 +744,19 @@ Completed:
 
 Generative LLM responses are optional. A **manual local Ollama + Qwen 2.5 3B**
 smoke test successfully returned a cited `GROUP BY` answer from `sql_demo.txt`
-on December 2, 2026; no hosted provider has been tested. The offline extractive
+on December 2, 2026, followed by small retrieval and answer-quality evaluations; no hosted provider has been tested. The offline extractive
 path remains available without API billing. Generated source markers are checked
 for valid numbering, but this does not prove that the generated statements are
 faithful to the source.
 
 Current limitations:
 
-- No measured accuracy or faithfulness evaluation of LLM-generated answers; the retrieval-only benchmark is separate
+- No independently validated large-scale answer-accuracy or faithfulness evaluation; AI-assisted review results are provisional
 - Only one active document can be searched at a time (no multi-document question answering)
 - No authentication or persistent user-level access control
 - Saved per-document collections are not automatically cleaned up
 - Relevance threshold is heuristic; false positives and false negatives are possible
-- Unit tests mock Chroma and embeddings; there is no clean-install CI or full integration test yet
+- Unit tests mock Chroma and embeddings; real local smoke/benchmark runs exist but there is no clean-install CI or full deployed integration test yet
 - `langchain-community` is a legacy/sunset dependency; its document loaders should eventually be migrated
 - No advanced reranking
 - No LangGraph workflow yet
@@ -674,7 +769,7 @@ Current limitations:
 
 Planned improvements:
 
-- Add broader LLM answer-faithfulness and end-to-end evaluation beyond the local smoke test
+- Add independent, blinded human answer review and broader held-out RAG evaluation beyond the current AI-assisted review
 - Add LangGraph workflow
 - Add multi-document support
 - Add conversation memory
@@ -695,7 +790,8 @@ RAG Technical Documentation Assistant | Python, Streamlit, LangChain, ChromaDB, 
 - Built a document-scoped semantic retrieval assistant with an optional, cited generative RAG mode for PDF, TXT and Markdown files.
 - Isolated each processed document in its own Chroma collection and guarded against cross-document source leakage.
 - Added heuristic cosine-similarity filtering with explicit abstention on unsupported queries.
-- Added validated uploads, collision-resistant filenames, source attribution, and a labelled retrieval benchmark (Recall@K/MRR).
+- Added validated uploads, collision-resistant filenames, source attribution, and a labelled retrieval benchmark (Recall@1 0.8571; MRR 0.8571 on 14 answerable authored questions).
+- Evaluated local Qwen 2.5 3B answer generation with citation retry, per-question evidence reports, and provisional AI-assisted response quality review (9 generated answers out of 14 answerable questions).
 - Used local SentenceTransformer embeddings; extractive mode does not require OpenAI API billing.
 ```
 
