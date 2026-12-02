@@ -7,4 +7,6 @@ __pycache__/
 data/documents/
 data/vectorstore/
 
-.DS_Store  
+.DS_Store
+# Generated local benchmark outputs (review before sharing)
+results/rag_eval/
