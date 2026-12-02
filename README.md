@@ -2,7 +2,7 @@
 
 A **document-scoped retrieval assistant with an optional generative RAG mode**. Upload PDF, TXT, or Markdown files, index them with local embeddings, retrieve excerpts with source references, and optionally ask an OpenAI-compatible LLM to write an answer grounded in the retrieved context. **Extractive (offline) remains the default.**
 
-This portfolio project demonstrates semantic retrieval, per-document isolation, safe upload handling, relevance-based abstention, citation-checked local generative answers, and reproducible evaluation. It remains a **local research/portfolio prototype, not an autonomous agent or a production-ready service**.
+This portfolio project demonstrates semantic retrieval, per-document isolation, safe upload handling, relevance-based abstention, citation-checked local generative answers, a **bounded LangGraph document-search agent**, and reproducible evaluation. It remains a **local research/portfolio prototype, not an autonomous agent or a production-ready service**.
 
 ---
 
@@ -35,7 +35,9 @@ citation **markers**, not factual faithfulness. A single citation-format retry i
 possible, so treat outputs as a research prototype and verify important answers against the
 visible source excerpts. LLM request failures do not silently become fabricated answers.
 
-**Not implemented yet:** a tool-using Agent, independent large-scale human faithfulness evaluation,
+**Available in Stage 4:** an optional, bounded LangGraph agent with one read-only
+search tool scoped to the current document. **Not implemented:** autonomous
+multi-tool workflows, independent large-scale human faithfulness evaluation,
 production-grade document retention/deletion, and authenticated multi-user isolation.
 Small labelled retrieval and answer-quality benchmarks are documented below; their
 results must not be presented as production-level performance.
@@ -833,6 +835,25 @@ for local inference. No new API key is needed. The Ollama model must support
 function/tool calling. In a failed tool planning call, the agent raises a safe
 error rather than searching a different document. Evaluate local real-model
 behavior separately: unit tests use mocks.
+
+## Adversarial and failure-mode regression tests (Stage 6)
+
+The Stage 6 regression suite exercises malformed tool calls, cross-document
+argument injection, backend error redaction, and untrusted excerpt handling.
+It also tests that model-selected searches cannot choose a collection or
+trigger arbitrary tools. Retrieval and answer-generation failures return
+sanitized errors in the Agent UI; their original exception causes remain
+available for local debugging.
+
+```cmd
+.venv\Scripts\python.exe -m unittest discover -s tests -q
+.venv\Scripts\python.exe -m unittest discover -s tests -p test_doc_agent.py -v
+```
+
+See [`docs/SECURITY_REGRESSION.md`](docs/SECURITY_REGRESSION.md) for what these
+tests cover and, importantly, what they **do not** establish. Mocked attacks
+and citation-marker checks cannot guarantee resistance to prompt injection
+or factual faithfulness with arbitrary real-world documents.
 
 ## Author
 

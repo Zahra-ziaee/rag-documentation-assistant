@@ -156,14 +156,28 @@ def run_document_agent(
 
     def search(state: AgentState) -> dict:
         # Document ID is supplied by the UI/session, never by the LLM.
-        chunks = retriever(state["search_query"], document_id=state["document_id"])
+        try:
+            chunks = retriever(state["search_query"], document_id=state["document_id"])
+        except Exception as exc:
+            # UI users must not see raw vector-store or backend diagnostics.
+            raise RuntimeError(
+                "Agent document search failed. Check the selected document index."
+            ) from exc
         return {"documents": chunks, "tool_called": True}
 
     def retrieval_route(state: AgentState) -> str:
         return "answer" if state.get("documents") else "end"
 
     def answer(state: AgentState) -> dict:
-        return {"answer": generator(state["question"], state["documents"])}
+        try:
+            generated = generator(state["question"], state["documents"])
+        except Exception as exc:
+            # Preserve the original exception as a cause for local debugging,
+            # but return only a generic error to the Streamlit interface.
+            raise RuntimeError(
+                "Agent answer generation failed. Check the configured LLM and citations."
+            ) from exc
+        return {"answer": generated}
 
     graph = StateGraph(AgentState)
     graph.add_node("plan_search", plan_search)
