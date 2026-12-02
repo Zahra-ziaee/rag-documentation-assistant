@@ -860,3 +860,22 @@ or factual faithfulness with arbitrary real-world documents.
 Zahra Ziaee
 
 Focus: Machine Learning, Data Science, Recommender Systems, MLOps, Forecasting, and Applied AI Systems
+
+---
+
+## Stage 7 — Agent Execution Metrics (local observability)
+
+The optional LangGraph mode now reports **per-question aggregate diagnostics**:
+planning, retrieval, generation, and total elapsed milliseconds; number of
+read-only document-search tool invocations; number of retrieved chunks; and
+an answered/abstained outcome. These appear in a collapsed **Agent execution
+metrics** expander in Streamlit. The other RAG modes are unchanged.
+
+Metrics are in-memory and measured with a monotonic clock. For optional local
+Python log events, set `RAG_AGENT_METRICS_LOG=1` in your private `.env`.
+The logging event contains **only** the named numeric fields and a fixed status
+label, including safe failure-stage labels; it never includes questions, source
+text, document IDs, model prompts, search terms, answers, or exception messages.
+Logging is disabled by default. See `docs/OBSERVABILITY.md` for reproduction,
+security considerations, and limitations. These metrics are not a production
+monitoring system and do not measure semantic answer quality.
