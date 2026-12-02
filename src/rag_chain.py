@@ -49,25 +49,36 @@ def create_extractive_answer(question: str, documents: List[Document]) -> str:
 def answer_question(
     question: str, *, document_id: str, mode: str = "extractive"
 ) -> dict:
-    """Retrieve once, then answer in offline or optional generative mode."""
-    if mode not in {"extractive", "generative"}:
-        raise ValueError("mode must be extractive or generative")
-    relevant_chunks = retrieve_relevant_chunks(question, document_id=document_id)
-    if mode == "generative":
-        answer = generate_grounded_answer(question, relevant_chunks)
+    """Answer from the active document using one of three opt-in modes."""
+    if mode not in {"extractive", "generative", "agent"}:
+        raise ValueError("mode must be extractive, generative or agent")
+
+    tool_query = None
+    tool_called = False
+    if mode == "agent":
+        from src.doc_agent import run_document_agent
+        agent_result = run_document_agent(question, document_id=document_id)
+        relevant_chunks = agent_result["documents"]
+        answer = agent_result["answer"]
+        tool_query = agent_result["search_query"]
+        tool_called = agent_result["tool_called"]
     else:
-        answer = create_extractive_answer(question, relevant_chunks)
+        relevant_chunks = retrieve_relevant_chunks(question, document_id=document_id)
+        if mode == "generative":
+            answer = generate_grounded_answer(question, relevant_chunks)
+        else:
+            answer = create_extractive_answer(question, relevant_chunks)
 
     sources = []
     for document in relevant_chunks:
-        sources.append(
-            {
-                "source": document.metadata.get("source", "unknown"),
-                "chunk_id": document.metadata.get("chunk_id", "unknown"),
-                "page": document.metadata.get("page"),
-                "preview": document.page_content[:300],
-                "relevance_score": document.metadata.get("relevance_score"),
-            }
-        )
-
-    return {"answer": answer, "sources": sources, "mode": mode}
+        sources.append({
+            "source": document.metadata.get("source", "unknown"),
+            "chunk_id": document.metadata.get("chunk_id", "unknown"),
+            "page": document.metadata.get("page"),
+            "preview": document.page_content[:300],
+            "relevance_score": document.metadata.get("relevance_score"),
+        })
+    result = {"answer": answer, "sources": sources, "mode": mode}
+    if mode == "agent":
+        result.update({"agent_search_query": tool_query, "agent_tool_called": tool_called})
+    return result
