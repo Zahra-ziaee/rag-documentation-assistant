@@ -74,36 +74,48 @@ def generate_grounded_answer(
         )
 
     evidence = _build_evidence(documents)
-    try:
-        completion = client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": f"Question: {question.strip()}\n\nDocument evidence:\n{evidence}",
-                },
-            ],
-        )
-    except Exception as exc:
-        # Do not place raw provider error strings into the user-visible UI:
-        # they may contain request metadata or document fragments.
-        raise RuntimeError(
-            "LLM request failed. Check the configured model, endpoint, "
-            "API key, or local Ollama server."
-        ) from exc
-
-    answer = (completion.choices[0].message.content or "").strip()
-    if not answer:
-        raise RuntimeError("The LLM returned an empty answer.")
-    if answer == INSUFFICIENT_EVIDENCE:
-        return answer
-
-    citations = [int(value) for value in re.findall(r"\[(\d+)\]", answer)]
+    user_message = f"Question: {question.strip()}\n\nDocument evidence:\n{evidence}"
     allowed = set(range(1, len(documents) + 1))
-    if not citations or any(citation not in allowed for citation in citations):
-        raise RuntimeError(
-            "The generated answer has missing or invalid source citations. "
-            "Try the extractive mode instead."
-        )
-    return answer
+
+    # A small local model may omit or mistype a citation despite finding
+    # relevant evidence. Allow ONE evidence-grounded regeneration rather
+    # than inventing a citation or silently accepting an unsupported answer.
+    for attempt in range(2):
+        citation_instruction = (
+            "\n\nCITATION FORMAT REQUIREMENT: After each factual claim, "
+            "include at least one citation marker exactly like [1]. "
+            f"Only the source numbers 1 through {len(documents)} are valid. "
+            f"If none of the excerpts support the answer, reply exactly: "
+            f'"{INSUFFICIENT_EVIDENCE}"'
+        ) if attempt else ""
+        try:
+            completion = client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT + citation_instruction},
+                    {"role": "user", "content": user_message},
+                ],
+            )
+        except Exception as exc:
+            # Never include raw provider errors in user-facing diagnostics.
+            raise RuntimeError(
+                "LLM request failed. Check the configured model, endpoint, "
+                "API key, or local Ollama server."
+            ) from exc
+
+        answer = (completion.choices[0].message.content or "").strip()
+        if not answer:
+            raise RuntimeError("The LLM returned an empty answer.")
+        if answer == INSUFFICIENT_EVIDENCE:
+            return answer
+
+        citations = [int(value) for value in re.findall(r"\[(\d+)\]", answer)]
+        if citations and all(citation in allowed for citation in citations):
+            return answer
+
+    # Failure after the retry remains a generation error in the benchmark.
+    # Citation markers are never automatically appended to model text.
+    raise RuntimeError(
+        "The generated answer has missing or invalid source citations. "
+        "Try the extractive mode instead."
+    )

@@ -58,6 +58,33 @@ class TestLLMAnswer(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "citations"):
             generate_grounded_answer("Question", [self._document()], client=fake)
 
+    def test_invalid_first_citation_is_retried_and_validated(self):
+        fake = FakeClient("Incorrectly formatted answer")
+        responses = iter([
+            "An answer with no citation.",
+            "A LEFT JOIN preserves left rows [1].",
+        ])
+
+        def scripted_create(**kwargs):
+            fake.calls.append(kwargs)
+            return SimpleNamespace(choices=[SimpleNamespace(
+                message=SimpleNamespace(content=next(responses))
+            )])
+
+        fake.chat.completions.create = scripted_create
+        result = generate_grounded_answer(
+            "What does LEFT JOIN do?", [self._document()], client=fake,
+        )
+        self.assertIn("[1]", result)
+        self.assertEqual(len(fake.calls), 2)
+        self.assertIn("CITATION FORMAT REQUIREMENT", fake.calls[1]["messages"][0]["content"])
+
+    def test_two_invalid_citation_attempts_still_fail(self):
+        fake = FakeClient("Unsupported answer without a marker")
+        with self.assertRaisesRegex(RuntimeError, "citations"):
+            generate_grounded_answer("Question", [self._document()], client=fake)
+        self.assertEqual(len(fake.calls), 2)
+
     def test_model_explicit_abstention(self):
         fake = FakeClient(INSUFFICIENT_EVIDENCE)
         self.assertEqual(
