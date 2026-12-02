@@ -59,11 +59,11 @@ def main():
     st.subheader("2. Ask Questions")
     answer_mode = st.radio(
         "Answer mode",
-        options=("Extractive (offline)", "Generative (LLM)"),
+        options=("Extractive (offline)", "Generative (LLM)", "Agent (LangGraph)"),
         index=0,
-        help="Generative mode sends the question and relevant excerpts to your configured LLM provider.",
+        help="Generative and Agent modes send questions and retrieved excerpts to the configured LLM endpoint; Agent mode also requests a document-scoped search tool.",
     )
-    if answer_mode == "Generative (LLM)":
+    if answer_mode in {"Generative (LLM)", "Agent (LangGraph)"}:
         st.warning(
             "Privacy: Your question and retrieved document excerpts will be sent "
             "to the configured LLM endpoint. Use only documents you are "
@@ -93,7 +93,8 @@ def main():
                     question,
                     document_id=active_id,
                     mode=(
-                        "generative" if answer_mode == "Generative (LLM)"
+                        "agent" if answer_mode == "Agent (LangGraph)"
+                        else "generative" if answer_mode == "Generative (LLM)"
                         else "extractive"
                     ),
                 )
@@ -101,16 +102,22 @@ def main():
             st.error(f"Search failed: {exc}")
             return
         st.subheader(
-            "Grounded LLM Answer" if result["mode"] == "generative"
+            "Grounded LLM Answer" if result["mode"] in {"generative", "agent"}
             else "Relevant Excerpts"
         )
         st.write(result["answer"])
-        if result["mode"] == "generative":
+        if result["mode"] in {"generative", "agent"}:
             st.caption(
                 "Citations [1], [2], etc. refer to the numbered retrieved "
                 "sources below. Citation checks are structural and do not "
                 "guarantee factual accuracy."
             )
+        if result["mode"] == "agent":
+            if result.get("agent_tool_called"):
+                st.caption("LangGraph tool used: search_current_document (once)")
+                st.caption(f"Search query: {result.get('agent_search_query')}")
+            else:
+                st.caption("Agent did not call a tool; no document evidence was retrieved.")
         st.subheader("Retrieved Sources")
         if not result["sources"]:
             st.info("No excerpts passed the relevance threshold.")

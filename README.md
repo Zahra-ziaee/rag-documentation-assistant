@@ -759,7 +759,7 @@ Current limitations:
 - Unit tests mock Chroma and embeddings; real local smoke/benchmark runs exist but there is no clean-install CI or full deployed integration test yet
 - `langchain-community` is a legacy/sunset dependency; its document loaders should eventually be migrated
 - No advanced reranking
-- No LangGraph workflow yet
+- LangGraph single-tool agent available locally; no multi-step planning or memory
 - No FastAPI backend yet
 - No deployment setup
 
@@ -770,7 +770,7 @@ Current limitations:
 Planned improvements:
 
 - Add independent, blinded human answer review and broader held-out RAG evaluation beyond the current AI-assisted review
-- Add LangGraph workflow
+- Expand single-tool LangGraph agent to a multi-step, carefully evaluated workflow
 - Add multi-document support
 - Add conversation memory
 - Expand retrieval benchmark to independent, more diverse documents and labelled questions
@@ -796,6 +796,43 @@ RAG Technical Documentation Assistant | Python, Streamlit, LangChain, ChromaDB, 
 ```
 
 ---
+
+## Document-scoped LangGraph agent (Stage 4, local MVP)
+
+In addition to **Extractive (offline)** and **Generative (LLM)**, the Streamlit
+UI now offers **Agent (LangGraph)**. This is a **bounded single-tool** workflow:
+
+1. Qwen/Ollama receives the user question and can request the
+   `search_current_document(query=...)` function using tool calling.
+2. A LangGraph `StateGraph` executes **at most one** read-only semantic search,
+   restricted to the active session's document ID (the model cannot change it).
+3. If retrieved chunks pass the unchanged `0.35` threshold, the existing
+   citation-checked `generate_grounded_answer()` generates the answer; otherwise
+   the agent abstains without generating an answer.
+
+The LLM-selected search query is displayed in the UI for inspection. This is
+**not** a multi-agent system, autonomous web browser, conversational memory,
+or a substitute for production authentication/authorization. Tool requests
+with invalid arguments, extra parameters, or multiple calls fail closed.
+Document text is untrusted; injection defenses and citation checks do not
+guarantee semantic correctness. The selected LLM endpoint sees the question
+and, if the tool retrieves evidence, the document snippets.
+
+**Run locally (Windows CMD):**
+
+```cmd
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m pip check
+.venv\Scripts\python.exe -m unittest discover -s tests -q
+.venv\Scripts\python.exe -m streamlit run app/streamlit_app.py --server.fileWatcherType none
+```
+
+In `.env`, use `OPENAI_API_KEY=ollama`,
+`OPENAI_BASE_URL=http://localhost:11434/v1`, and `RAG_LLM_MODEL=qwen2.5:3b`
+for local inference. No new API key is needed. The Ollama model must support
+function/tool calling. In a failed tool planning call, the agent raises a safe
+error rather than searching a different document. Evaluate local real-model
+behavior separately: unit tests use mocks.
 
 ## Author
 
