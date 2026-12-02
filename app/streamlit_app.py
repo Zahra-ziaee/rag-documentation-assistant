@@ -1,4 +1,4 @@
-"""Document-scoped local semantic search and extractive question answering."""
+"""Document-scoped retrieval with optional LLM-grounded question answering."""
 
 import sys
 from pathlib import Path
@@ -24,8 +24,8 @@ def main():
     st.title("Technical Documentation Search Assistant")
     st.write(
         "Upload a PDF, TXT or Markdown file and retrieve relevant excerpts "
-        "from that document. Uses local embeddings and extractive responses; "
-        "it does not call a generative LLM."
+        "from that document. Offline extractive answers are the default; "
+        "LLM answers are optional."
     )
     st.caption(
         "Each processed upload has a separate Chroma collection. "
@@ -57,6 +57,18 @@ def main():
 
     st.divider()
     st.subheader("2. Ask Questions")
+    answer_mode = st.radio(
+        "Answer mode",
+        options=("Extractive (offline)", "Generative (LLM)"),
+        index=0,
+        help="Generative mode sends the question and relevant excerpts to your configured LLM provider.",
+    )
+    if answer_mode == "Generative (LLM)":
+        st.warning(
+            "Privacy: Your question and retrieved document excerpts will be sent "
+            "to the configured LLM endpoint. Use only documents you are "
+            "authorized to share. For a local-only option, configure Ollama."
+        )
     st.caption(
         f"Only excerpts with cosine similarity >= {MIN_RELEVANCE_SCORE:.2f} "
         "are shown. This heuristic threshold is not a confidence probability."
@@ -77,12 +89,28 @@ def main():
             return
         try:
             with st.spinner("Retrieving relevant excerpts..."):
-                result = answer_question(question, document_id=active_id)
+                result = answer_question(
+                    question,
+                    document_id=active_id,
+                    mode=(
+                        "generative" if answer_mode == "Generative (LLM)"
+                        else "extractive"
+                    ),
+                )
         except (ValueError, RuntimeError) as exc:
             st.error(f"Search failed: {exc}")
             return
-        st.subheader("Relevant Excerpts")
+        st.subheader(
+            "Grounded LLM Answer" if result["mode"] == "generative"
+            else "Relevant Excerpts"
+        )
         st.write(result["answer"])
+        if result["mode"] == "generative":
+            st.caption(
+                "Citations [1], [2], etc. refer to the numbered retrieved "
+                "sources below. Citation checks are structural and do not "
+                "guarantee factual accuracy."
+            )
         st.subheader("Retrieved Sources")
         if not result["sources"]:
             st.info("No excerpts passed the relevance threshold.")

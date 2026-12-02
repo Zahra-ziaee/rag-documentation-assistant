@@ -1,8 +1,42 @@
 # RAG Technical Documentation Assistant
 
-A **local, retrieval-only (RAG-style)** technical documentation assistant. Upload PDF, TXT, or Markdown files, index them with local embeddings, retrieve document-grounded excerpts, and inspect the sources and their cosine-similarity scores. **This version does not use a generative LLM.**
+A **document-scoped retrieval assistant with an optional generative RAG mode**. Upload PDF, TXT, or Markdown files, index them with local embeddings, retrieve excerpts with source references, and optionally ask an OpenAI-compatible LLM to write an answer grounded in the retrieved context. **Extractive (offline) remains the default.**
 
-This portfolio project demonstrates semantic retrieval, per-document isolation, safe upload handling, relevance-based abstention, and testable source attribution. It is a retrieval foundation for a future generative RAG pipeline.
+This portfolio project demonstrates semantic retrieval, per-document isolation, safe upload handling, relevance-based abstention, and testable source attribution. It now adds an opt-in, citation-checked generative answer stage; this is **not an autonomous agent**.
+
+---
+
+## Optional Generative RAG (Stage 1)
+
+The **default Extractive (offline)** mode still shows only retrieved excerpts and needs no API key.
+For **Generative (LLM)** mode, the app sends your question and up to four relevant excerpts to
+an OpenAI-compatible chat-completions endpoint. This may incur API charges and transmit
+document content to a third party. Select this mode only for documents you are permitted to share.
+
+1. Install project requirements in your Python environment as usual (`pip install -r requirements.txt`).
+2. Copy `.env.example` to `.env` and set your chosen `OPENAI_API_KEY` and `RAG_LLM_MODEL`.
+   For a hosted OpenAI endpoint, leave `OPENAI_BASE_URL` unset.
+3. For **local Ollama** instead, run an Ollama server and pull the model you want, for example
+   `ollama pull qwen2.5:3b`. Use these values in `.env`:
+
+   ```dotenv
+   OPENAI_API_KEY=ollama
+   OPENAI_BASE_URL=http://localhost:11434/v1
+   RAG_LLM_MODEL=qwen2.5:3b
+   ```
+
+4. Launch Streamlit from the repository root with `streamlit run app/streamlit_app.py`.
+   Process a document, choose **Generative (LLM)**, then ask a question.
+
+The same document-scoped Chroma retrieval and relevance threshold apply in both modes.
+When no excerpt meets the threshold, the model is not called. The LLM is instructed to treat
+retrieved text as untrusted and to cite source numbers `[1]`, `[2]`, etc. The code checks
+citation **markers**, not factual faithfulness. Hallucinations and prompt injection remain
+possible, so treat outputs as a research prototype and verify important answers against the
+visible source excerpts. LLM request failures do not silently become fabricated answers.
+
+**Not implemented yet:** a tool-using Agent, RAG benchmarking (Recall@K/MRR/faithfulness),
+production-grade document retention/deletion, and authenticated multi-user isolation.
 
 ---
 
@@ -20,12 +54,12 @@ The user can:
 - Store the chunks inside a Chroma vector database
 - Ask questions about the uploaded document
 - Retrieve the most relevant chunks
-- Display source-grounded excerpts (not an LLM-written answer)
+- Display extractive excerpts by default, or opt in to an LLM-written answer with numbered source citations
 - View retrieved sources, chunk IDs, and cosine similarity
 - Search only the active uploaded document
 - Abstain when no candidate exceeds the configured relevance threshold
 
-This version does not require OpenAI API billing. It uses the local `sentence-transformers/all-MiniLM-L6-v2` embedding model and returns retrieved excerpts rather than generating new text.
+Extractive mode requires no LLM API billing. It uses the local `sentence-transformers/all-MiniLM-L6-v2` embedding model. Generative mode requires a configured OpenAI-compatible endpoint, which may be a paid hosted API or local Ollama.
 
 ---
 
@@ -33,7 +67,7 @@ This version does not require OpenAI API billing. It uses the local `sentence-tr
 
 RAG stands for Retrieval-Augmented Generation.
 
-In a **full** RAG system, the retriever finds document context and an LLM generates an answer grounded in that context. **This project implements the retrieval and source-display stages only**; it has no LLM generation stage.
+In a generative RAG system, the retriever finds document context and an LLM generates an answer grounded in that context. This project supports both extractive and optional generative modes, but does not yet include quantitative RAG evaluation, agent tooling, or autonomous orchestration.
 
 Basic RAG workflow:
 
@@ -54,7 +88,7 @@ Semantic Search / Retrieval
    ↓
 Cosine Similarity Filter (threshold: 0.35)
    ↓
-Extractive Excerpts + Source References (or Abstention)
+Extractive Excerpts OR Optional LLM Answer + Source References (or Abstention)
 ```
 
 ---
@@ -68,12 +102,12 @@ Extractive Excerpts + Source References (or Abstention)
 - Chroma vector database with a **separate collection per processed document**
 - Retrieval limited to the **active document** in the Streamlit session
 - Relevance filtering using cosine similarity (default threshold `0.35`)
-- Extractive excerpts or an explicit insufficient-evidence response
+- Extractive excerpts or an optional LLM-generated answer with citation marker validation, or explicit insufficient-evidence response
 - Source display with file name, chunk ID, similarity score, and PDF page when available
 - Upload validation: PDF/TXT/MD only, 20 MB maximum, collision-resistant filenames
 - Streamlit user interface
-- Ten lightweight automated unit tests
-- No OpenAI API billing required for the local version
+- Lightweight automated unit tests, including mocked LLM generation checks
+- No hosted LLM billing required for extractive mode (or for a locally hosted Ollama model)
 
 ---
 
@@ -107,7 +141,8 @@ rag-documentation-assistant/
 │   ├── document_scope.py
 │   ├── text_splitter.py
 │   ├── vector_store.py
-│   └── rag_chain.py
+│   ├── rag_chain.py
+│   └── llm_answer.py
 │
 ├── examples/
 │   ├── python_demo.txt
@@ -115,7 +150,8 @@ rag-documentation-assistant/
 │
 ├── tests/
 │   ├── test_document_scoping.py
-│   └── test_upload_safety.py
+│   ├── test_upload_safety.py
+│   └── test_llm_answer.py
 │
 ├── .env.example
 ├── .gitignore
@@ -147,7 +183,7 @@ Compute Cosine Similarities + Apply Threshold
        ↓
 rag_chain.py
        ↓
-Relevant Excerpts + Sources, or Abstention
+Extractive Excerpts or Optional Generated Answer + Sources, or Abstention
        ↓
 Streamlit UI
 ```
@@ -167,6 +203,7 @@ Streamlit UI
 - HuggingFace Transformers
 - PyPDF
 - Python-dotenv
+- OpenAI-compatible Python SDK (optional generative mode)
 - Git
 - GitHub
 
@@ -278,9 +315,12 @@ This asks Chroma for up to four candidate chunks from the active document. The a
 
 ---
 
-### 6. Extractive Results and Abstention
+### 6. Extractive and Optional Generative Answers
 
-This version **does not generate** an LLM answer. It displays up to three relevant retrieved excerpts and their sources. When no candidate clears the threshold, it states that the active document does not contain sufficiently relevant information.
+By default, the app displays up to three relevant retrieved excerpts and their sources.
+When generative mode is selected, it passes only relevant retrieved chunks to the configured
+LLM and requests a concise answer with numbered citations. If no candidate clears the
+retrieval threshold, the model is not contacted and the app abstains.
 
 The answer includes:
 
@@ -308,7 +348,7 @@ Example document content:
 ```text
 This project is a RAG Technical Documentation Assistant.
 It allows users to upload technical documents, split them into chunks, store embeddings in a vector database, and ask questions based on the uploaded content.
-The system retrieves document excerpts using local embeddings and does not generate a new answer with an LLM.
+The system retrieves document excerpts using local embeddings and can optionally use an LLM to write a cited answer.
 ```
 
 Example question:
@@ -392,7 +432,7 @@ Add this content:
 ```text
 This project is a RAG Technical Documentation Assistant.
 It allows users to upload technical documents, split them into chunks, store embeddings in a vector database, and ask questions based on the uploaded content.
-The system retrieves document excerpts using local embeddings and does not generate a new answer with an LLM.
+The system retrieves document excerpts using local embeddings and can optionally use an LLM to write a cited answer.
 ```
 
 Then:
@@ -416,7 +456,7 @@ Run unit tests from the repository root:
 .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-Expected (for this implementation): **10 tests**, covering document-ID validation, cross-document isolation, cosine similarity behavior, related/unrelated question handling, empty inputs, safe paths, size/type restrictions and duplicate upload names. These tests use lightweight mock objects for Chroma and embeddings; they are **not** end-to-end model integration tests.
+Expected for this patch: **15 tests** (10 original and 5 new mocked LLM tests), covering document-ID validation, cross-document isolation, cosine similarity, relevance and abstention, upload checks, and structural citation checks for generated responses. These tests use lightweight fakes for Chroma, embeddings, and the LLM client; they are **not** real end-to-end model integration tests.
 
 The following two-document manual smoke test was performed using the real Streamlit app and the local embedding model:
 
@@ -462,15 +502,12 @@ This project includes:
 .env.example
 ```
 
-The `.env.example` file is a template for future environment variables.
+The `.env.example` file documents both hosted OpenAI and local Ollama options for optional generation.
 
 The actual `.env` file should not be committed to GitHub.
 
-Current local version does not read an OpenAI API key. A future LLM-based version could use:
-
-```text
-OPENAI_API_KEY=your_openai_api_key_here
-```
+The extractive mode never reads or needs an LLM key. The generative mode uses the key,
+model, and optional base URL from `.env` only when selected. Keep `.env` private.
 
 ---
 
@@ -490,25 +527,24 @@ Completed:
 - Isolated per-document Chroma collections
 - Heuristic cosine-similarity filtering and abstention (`0.35` default)
 - Safe upload validation and collision-resistant storage names
-- Extractive excerpt display (not generative LLM responses)
+- Extractive excerpts by default and opt-in LLM answers with citation marker validation
 - Source display with similarity scores and optional PDF page numbers
-- 10 automated tests (mocked unit tests) and manual Python/SQL checks
-- Local no-cost execution
+- 15 automated mocked unit tests and previous manual Python/SQL checks
+- Local no-hosted-API-cost extractive execution; local Ollama is an option for generative execution
 - App screenshot in README
 
 ---
 
 ## Limitations
 
-This version does not use an LLM for natural language answer generation.
-
-Instead, it returns document excerpts based on retrieval and the relevance threshold.
-
-This design was chosen to avoid API billing and make the project fully runnable locally.
+Generative LLM responses are optional and have **not** been verified against a real hosted
+API or local Ollama instance in this patch. The offline extractive path remains available
+without API billing. Generated source markers are checked for valid numbering, but this
+does not prove that the generated statements are faithful to the source.
 
 Current limitations:
 
-- No LLM-based summarization
+- No measured accuracy or faithfulness evaluation of LLM-generated answers
 - Only one active document can be searched at a time (no multi-document question answering)
 - No authentication or persistent user-level access control
 - Saved per-document collections are not automatically cleaned up
@@ -526,7 +562,7 @@ Current limitations:
 
 Planned improvements:
 
-- Add optional OpenAI or local LLM generation
+- Verify hosted and Ollama LLM generation with end-to-end tests
 - Add LangGraph workflow
 - Add multi-document support
 - Add conversation memory
@@ -544,11 +580,11 @@ Planned improvements:
 ```text
 RAG Technical Documentation Assistant | Python, Streamlit, LangChain, ChromaDB, SentenceTransformers
 
-- Built a local retrieval-only, RAG-style documentation assistant for PDF, TXT and Markdown files.
+- Built a document-scoped semantic retrieval assistant with an optional, cited generative RAG mode for PDF, TXT and Markdown files.
 - Isolated each processed document in its own Chroma collection and guarded against cross-document source leakage.
 - Added heuristic cosine-similarity filtering with explicit abstention on unsupported queries.
-- Added validated uploads, collision-resistant filenames, source attribution and 10 unit tests.
-- Used SentenceTransformer embeddings to enable local document search without OpenAI API billing.
+- Added validated uploads, collision-resistant filenames, source attribution and 15 mocked unit tests.
+- Used local SentenceTransformer embeddings; extractive mode does not require OpenAI API billing.
 ```
 
 ---

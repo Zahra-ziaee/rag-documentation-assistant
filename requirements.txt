@@ -1,4 +1,4 @@
-# Primary runtime dependencies used by the local retrieval-only demo.
+# Primary runtime dependencies used by the local document assistant.
 # Tested manually on Windows with a compatible Python environment.
 # Transitive dependencies are resolved by pip; this is not a full lockfile.
 # Core UI and document loading
@@ -19,3 +19,6 @@ transformers==5.9.0
 # Compatible PyTorch / TorchVision pair. TorchVision avoids a Transformers import error.
 torch==2.12.0
 torchvision==0.27.0
+
+# Optional generative answers via OpenAI-compatible chat-completions API
+openai==2.38.0

@@ -4,6 +4,7 @@ from typing import List
 
 from langchain_core.documents import Document
 
+from src.llm_answer import generate_grounded_answer
 from src.vector_store import retrieve_relevant_chunks
 
 
@@ -45,9 +46,17 @@ def create_extractive_answer(question: str, documents: List[Document]) -> str:
     return "\n".join(answer_parts)
 
 
-def answer_question(question: str, *, document_id: str) -> dict:
+def answer_question(
+    question: str, *, document_id: str, mode: str = "extractive"
+) -> dict:
+    """Retrieve once, then answer in offline or optional generative mode."""
+    if mode not in {"extractive", "generative"}:
+        raise ValueError("mode must be extractive or generative")
     relevant_chunks = retrieve_relevant_chunks(question, document_id=document_id)
-    answer = create_extractive_answer(question, relevant_chunks)
+    if mode == "generative":
+        answer = generate_grounded_answer(question, relevant_chunks)
+    else:
+        answer = create_extractive_answer(question, relevant_chunks)
 
     sources = []
     for document in relevant_chunks:
@@ -61,4 +70,4 @@ def answer_question(question: str, *, document_id: str) -> dict:
             }
         )
 
-    return {"answer": answer, "sources": sources}
+    return {"answer": answer, "sources": sources, "mode": mode}
