@@ -1,0 +1,16 @@
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/home/appuser \
+    FASTEMBED_CACHE_PATH=/home/appuser/.cache/fastembed \
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+WORKDIR /app
+COPY requirements-render.txt .
+RUN pip install --no-cache-dir -r requirements-render.txt && pip check
+RUN useradd --create-home --uid 10001 appuser \
+    && mkdir -p /home/appuser/.cache/fastembed \
+    && chown -R appuser:appuser /home/appuser /app
+COPY --chown=appuser:appuser . /app
+USER appuser
+# Download and verify the public model at build time, no credentials required.
+RUN python -c "from src.render_store import encode_texts; assert len(encode_texts(['warmup'])[0]) == 384"
+EXPOSE 8501
+CMD ["python", "-m", "scripts.serve_render"]

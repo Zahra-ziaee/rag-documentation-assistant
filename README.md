@@ -6,12 +6,28 @@ This portfolio project demonstrates semantic retrieval, per-document isolation, 
 
 ---
 
+## Stage 9 - Live Hosted RAG Demo
+
+**[Live Demo on Render](https://rag-documentation-assistant-bdes.onrender.com)** (access code available on request).
+
+- FastEmbed, ONNX Runtime and NumPy retrieval.
+- Gemini integration and bounded LangGraph agent.
+- 119 automated tests passing.
+- 75.73% reduction in Docker image disk usage.
+- 47.08% lower observed local post-query memory usage.
+- Unchanged aggregate Recall@4 and MRR (0.8571) on the 16-question benchmark.
+- Deployed and functionally verified on Render Free.
+
+See [deployment details and limitations](docs/RENDER_LITE.md).
+
+---
+
 ## Stage 8 — Containerized demo preparation (not production-ready)
 
 A minimal Docker entry point, Streamlit health check, and offline deployment
 configuration preflight are provided. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
 for Windows commands, optional Docker instructions, hosted endpoint configuration,
-resource warnings, and the security checklist. **No hosted deployment is claimed.**
+resource warnings, and the security checklist. Hosted deployment was subsequently completed in Stage 9.
 The app is not authenticated, has no upload quota or automatic document retention
 controls, and is suitable only for controlled demos with non-sensitive documents.
 A hosted server cannot use Ollama running on your personal `localhost`;
@@ -746,7 +762,7 @@ Completed:
 - Safe upload validation and collision-resistant storage names
 - Extractive excerpts by default and opt-in LLM answers with citation marker validation
 - Source display with similarity scores and optional PDF page numbers
-- 39 automated tests passing locally (including answer-quality checks and citation retry)
+- 119 automated tests passing locally
 - Labelled local retrieval benchmark (16 original questions; observed Recall@1 = 0.8571 and MRR = 0.8571)
 - Local Qwen 2.5 3B answer-quality benchmark with 9 generated answers out of 14 answerable questions in the observed post-retry run
 - Provisional, AI-assisted review of answer faithfulness, correctness, and claim-level citation coverage
@@ -759,7 +775,7 @@ Completed:
 
 Generative LLM responses are optional. A **manual local Ollama + Qwen 2.5 3B**
 smoke test successfully returned a cited `GROUP BY` answer from `sql_demo.txt`
-on December 2, 2026, followed by small retrieval and answer-quality evaluations; no hosted provider has been tested. The offline extractive
+on December 2, 2026, followed by small retrieval and answer-quality evaluations; Gemini was subsequently tested in Stage 9. The offline extractive
 path remains available without API billing. Generated source markers are checked
 for valid numbering, but this does not prove that the generated statements are
 faithful to the source.
@@ -776,7 +792,7 @@ Current limitations:
 - No advanced reranking
 - LangGraph single-tool agent available locally; no multi-step planning or memory
 - No FastAPI backend yet
-- No deployment setup
+- Limited-access hosted demo; not production-ready
 
 ---
 
@@ -791,9 +807,9 @@ Planned improvements:
 - Expand retrieval benchmark to independent, more diverse documents and labelled questions
 - Improve PDF page-level citations and chunk selection
 - Add FastAPI backend
-- Add Docker support
+- Further optimize Docker resource usage
 - Evaluate retrieval calibration, threshold sensitivity and confidence intervals on a larger labelled set
-- Add deployment instructions
+- Extend cloud deployment monitoring
 
 ---
 
