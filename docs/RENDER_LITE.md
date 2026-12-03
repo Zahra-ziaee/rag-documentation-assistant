@@ -151,5 +151,14 @@ on this small, authored benchmark.
 - Peak memory remains close to the 512 MiB limit.
 - Sustained concurrent workloads require further validation.
 - Session-level controls are not production security guarantees.
-- Cloud deployment remains unverified.
+- Direct cloud CPU and memory measurements are unavailable on the Free plan.
 - Free hosting instances may sleep or restart.
+
+## Cloud Deployment Validation
+
+- Render Free deployment: successful.
+- Live demo: https://rag-documentation-assistant-bdes.onrender.com
+- Extractive, Generative and LangGraph modes: passed.
+- Out-of-document question abstention: passed.
+- Observed online Agent response time: 4.570 seconds (single request).
+- Direct cloud CPU and memory metrics unavailable on the Free plan.
