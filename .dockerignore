@@ -1,0 +1,19 @@
+# Exclude private and local-only artifacts from build context.
+.git
+.github
+.venv
+__pycache__
+**/__pycache__
+*.pyc
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+**/secrets.toml
+data
+results
+screenshots
+tests
+*.patch
+*.zip
+*.pdf
