@@ -9,12 +9,10 @@ import streamlit as st
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.document_loader import load_document, save_uploaded_file
 from src.document_scope import new_document_id
 from src.config import MIN_RELEVANCE_SCORE
 from src.rag_chain import answer_question
 from src.text_splitter import split_documents
-from src.vector_store import create_vector_store
 from src.hosted_demo import (
     hosted_demo_enabled,
     hosted_demo_issues,
@@ -25,12 +23,23 @@ from src.hosted_demo import (
 )
 
 
-def main():
+def main(*, render_lite=False):
     st.set_page_config(
         page_title="Technical Documentation Search Assistant",
         layout="wide",
     )
     hosted = hosted_demo_enabled()
+    if render_lite and not hosted:
+        st.error("The lightweight demo requires hosted controls.")
+        return
+    if render_lite:
+        from src.render_store import (
+            MAX_RENDER_UPLOAD_BYTES, RENDER_MIN_RELEVANCE_SCORE, RenderIndex, read_render_text,
+        )
+        from langchain_core.documents import Document
+    else:
+        from src.document_loader import load_document, save_uploaded_file
+        from src.vector_store import create_vector_store
     if hosted:
         # Only bridge Secrets for the explicitly enabled hosted demo.
         load_streamlit_secrets(st.secrets)
@@ -52,48 +61,68 @@ def main():
     if hosted:
         st.info(
             "Controlled demo: synthetic/non-sensitive documents only. "
-            "One file (up to 2 MiB) and five questions per browser session. "
-            "Session limits are not global cost or security controls."
+            + ("One UTF-8 TXT/MD file (up to 24 KiB) and five questions per browser session. "
+               if render_lite else "One file (up to 2 MiB) and five questions per browser session. ")
+            + "Session limits are not global cost or security controls."
         )
     st.write(
-        "Upload a PDF, TXT or Markdown file and retrieve relevant excerpts "
+        ("Upload a TXT or Markdown file and retrieve relevant excerpts "
+         if render_lite else "Upload a PDF, TXT or Markdown file and retrieve relevant excerpts ")
+        +
         "from that document. Offline extractive answers are the default; "
         "LLM answers are optional."
     )
     st.caption(
-        "Each processed upload has a separate Chroma collection. "
-        "Only the current document is searched in this browser session."
+        ("FastEmbed ONNX and an in-memory, session-local vector index. "
+         if render_lite else "Each processed upload has a separate Chroma collection. ")
+        + "Only the current document is searched in this browser session."
     )
 
     st.divider()
     st.subheader("1. Upload Document")
     uploaded_file = st.file_uploader(
-        ("Upload PDF, TXT, or Markdown file (up to 2 MiB for cloud demo)"
+        ("Upload UTF-8 TXT or Markdown (up to 24 KiB; PDF supported in local version)"
+         if render_lite else "Upload PDF, TXT, or Markdown file (up to 2 MiB for cloud demo)"
          if hosted else "Upload PDF, TXT, or Markdown file (up to 20 MB)"),
-        type=["pdf", "txt", "md"],
-        max_upload_size=2 if hosted else None,
+        type=["txt", "md"] if render_lite else ["pdf", "txt", "md"],
+        max_upload_size=1 if render_lite else 2 if hosted else None,
     )
     if uploaded_file is not None and st.button("Process Document"):
         if hosted and not permitted_upload(
             uploaded_file.size, st.session_state.get("hosted_uploads_used", 0)
         ):
-            st.warning("Hosted demo permits one document up to 2 MiB per session.")
+            st.warning(
+                "The lightweight demo permits one document per session."
+                if render_lite else "Hosted demo permits one document up to 2 MiB per session."
+            )
+            return
+        if render_lite and uploaded_file.size > MAX_RENDER_UPLOAD_BYTES:
+            st.warning("The lightweight demo accepts files up to 24 KiB.")
             return
         file_path = None
         try:
-            with st.spinner("Saving and indexing the document..."):
-                file_path = save_uploaded_file(uploaded_file)
-                documents = load_document(
-                    file_path, source_name=uploaded_file.name
-                )
+            with st.spinner("Indexing the document..." if render_lite else "Saving and indexing the document..."):
+                if render_lite:
+                    display_name, content = read_render_text(uploaded_file.name, uploaded_file.getvalue())
+                    documents = [Document(page_content=content, metadata={"source": display_name})]
+                else:
+                    file_path = save_uploaded_file(uploaded_file)
+                    documents = load_document(file_path, source_name=uploaded_file.name)
+                    display_name = uploaded_file.name
                 chunks = split_documents(documents)
                 document_id = new_document_id()
-                create_vector_store(chunks, document_id=document_id)
+                if render_lite:
+                    st.session_state["render_index"] = RenderIndex(chunks, document_id=document_id)
+                else:
+                    create_vector_store(chunks, document_id=document_id)
         except (ValueError, OSError, RuntimeError) as exc:
-            st.error(f"Document processing failed: {exc}")
+            if render_lite and isinstance(exc, RuntimeError):
+                st.error("Document indexing failed. Please try again later.")
+            else:
+                st.error(f"Document processing failed: {exc}")
         else:
             st.session_state["active_document_id"] = document_id
-            st.session_state["document_name"] = uploaded_file.name
+            st.session_state["document_name"] = display_name
             st.success(f"Document processed: {len(chunks)} indexed chunks.")
             if hosted:
                 st.session_state["hosted_uploads_used"] = (
@@ -122,7 +151,8 @@ def main():
             "authorized to share. For a local-only option, configure Ollama."
         )
     st.caption(
-        f"Only excerpts with cosine similarity >= {MIN_RELEVANCE_SCORE:.2f} "
+        f"Only excerpts with cosine similarity >= "
+        f"{RENDER_MIN_RELEVANCE_SCORE if render_lite else MIN_RELEVANCE_SCORE:.2f} "
         "are shown. This heuristic threshold is not a confidence probability."
     )
     active_id = st.session_state.get("active_document_id")
@@ -130,6 +160,9 @@ def main():
         st.info("Please upload and process a document first.")
         return
 
+    if render_lite and "render_index" not in st.session_state:
+        st.error("The current document index is unavailable. Start a new session.")
+        return
     st.write(f"Current document: `{st.session_state['document_name']}`")
     question = st.text_input(
         "Ask a question about the current document",
@@ -153,6 +186,7 @@ def main():
             with st.spinner("Retrieving relevant excerpts..."):
                 result = answer_question(
                     question,
+                    retriever=st.session_state["render_index"].retrieve if render_lite else None,
                     document_id=active_id,
                     mode=(
                         "agent" if answer_mode == "Agent (LangGraph)"
