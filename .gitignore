@@ -4,6 +4,7 @@ __pycache__/
 .ipynb_checkpoints/
 
 .env
+.streamlit/secrets.toml
 data/documents/
 data/vectorstore/
 

@@ -1,5 +1,6 @@
 """Document-scoped retrieval with optional LLM-grounded question answering."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -14,6 +15,14 @@ from src.config import MIN_RELEVANCE_SCORE
 from src.rag_chain import answer_question
 from src.text_splitter import split_documents
 from src.vector_store import create_vector_store
+from src.hosted_demo import (
+    hosted_demo_enabled,
+    hosted_demo_issues,
+    load_streamlit_secrets,
+    permitted_question,
+    permitted_upload,
+    valid_access_code,
+)
 
 
 def main():
@@ -21,7 +30,31 @@ def main():
         page_title="Technical Documentation Search Assistant",
         layout="wide",
     )
+    hosted = hosted_demo_enabled()
+    if hosted:
+        # Only bridge Secrets for the explicitly enabled hosted demo.
+        load_streamlit_secrets(st.secrets)
+        if hosted_demo_issues(dict(os.environ)):
+            st.error("Hosted demo configuration is incomplete. Contact the demo owner.")
+            return
+        if not st.session_state.get("hosted_authenticated", False):
+            st.title("Private RAG portfolio demo")
+            code = st.text_input("Demo access code", type="password")
+            if st.button("Unlock demo"):
+                if valid_access_code(code, dict(os.environ)):
+                    st.session_state["hosted_authenticated"] = True
+                    st.rerun()
+                else:
+                    st.error("Invalid access code.")
+            return
+
     st.title("Technical Documentation Search Assistant")
+    if hosted:
+        st.info(
+            "Controlled demo: synthetic/non-sensitive documents only. "
+            "One file (up to 2 MiB) and five questions per browser session. "
+            "Session limits are not global cost or security controls."
+        )
     st.write(
         "Upload a PDF, TXT or Markdown file and retrieve relevant excerpts "
         "from that document. Offline extractive answers are the default; "
@@ -35,10 +68,18 @@ def main():
     st.divider()
     st.subheader("1. Upload Document")
     uploaded_file = st.file_uploader(
-        "Upload PDF, TXT, or Markdown file (up to 20 MB)",
+        ("Upload PDF, TXT, or Markdown file (up to 2 MiB for cloud demo)"
+         if hosted else "Upload PDF, TXT, or Markdown file (up to 20 MB)"),
         type=["pdf", "txt", "md"],
+        max_upload_size=2 if hosted else None,
     )
     if uploaded_file is not None and st.button("Process Document"):
+        if hosted and not permitted_upload(
+            uploaded_file.size, st.session_state.get("hosted_uploads_used", 0)
+        ):
+            st.warning("Hosted demo permits one document up to 2 MiB per session.")
+            return
+        file_path = None
         try:
             with st.spinner("Saving and indexing the document..."):
                 file_path = save_uploaded_file(uploaded_file)
@@ -54,6 +95,17 @@ def main():
             st.session_state["active_document_id"] = document_id
             st.session_state["document_name"] = uploaded_file.name
             st.success(f"Document processed: {len(chunks)} indexed chunks.")
+            if hosted:
+                st.session_state["hosted_uploads_used"] = (
+                    st.session_state.get("hosted_uploads_used", 0) + 1
+                )
+        finally:
+            if hosted and file_path is not None:
+                # Remove original upload; indexed chunks STILL persist in Chroma.
+                try:
+                    file_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     st.divider()
     st.subheader("2. Ask Questions")
@@ -84,9 +136,19 @@ def main():
         placeholder="Example: What does this project do?",
     )
     if st.button("Get Answer"):
+        if hosted and not permitted_question(
+            question, st.session_state.get("hosted_questions_used", 0)
+        ):
+            st.warning("Hosted demo permits five questions per session (max 400 characters each).")
+            return
         if not question.strip():
             st.warning("Please enter a question.")
             return
+        if hosted:
+            # Count attempts before calling the external LLM, including failures.
+            st.session_state["hosted_questions_used"] = (
+                st.session_state.get("hosted_questions_used", 0) + 1
+            )
         try:
             with st.spinner("Retrieving relevant excerpts..."):
                 result = answer_question(
