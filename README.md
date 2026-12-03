@@ -6,6 +6,19 @@ This portfolio project demonstrates semantic retrieval, per-document isolation, 
 
 ---
 
+## Stage 8 — Containerized demo preparation (not production-ready)
+
+A minimal Docker entry point, Streamlit health check, and offline deployment
+configuration preflight are provided. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
+for Windows commands, optional Docker instructions, hosted endpoint configuration,
+resource warnings, and the security checklist. **No hosted deployment is claimed.**
+The app is not authenticated, has no upload quota or automatic document retention
+controls, and is suitable only for controlled demos with non-sensitive documents.
+A hosted server cannot use Ollama running on your personal `localhost`;
+Generative and Agent modes need a reachable endpoint and careful privacy review.
+
+---
+
 ## Optional Generative RAG (Stage 1)
 
 The **default Extractive (offline)** mode still shows only retrieved excerpts and needs no API key.
